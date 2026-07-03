@@ -1,0 +1,42 @@
+# Render Blueprint — daily Market Genius briefing as a Cron Job.
+# Render cron is UTC and ignores DST. To land on 7:00 AM ET year-round we fire at
+# BOTH 11:00 UTC (= 7 AM EDT, summer) and 12:00 UTC (= 7 AM EST, winter), Mon–Sat,
+# and BRIEFING_GATE_ET_HOUR=7 makes run_briefing.py proceed only on the 7-o'clock
+# ET trigger and no-op on the other. Render fires punctually, so exactly one sends.
+services:
+  - type: cron
+    name: market-genius-briefing
+    runtime: python
+    schedule: "0 11,12 * * 1-6"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python run_briefing.py
+    envVars:
+      # DST-aware gate: only the 7-AM-ET trigger actually sends (not a secret).
+      - key: BRIEFING_GATE_ET_HOUR
+        value: "7"
+      # All secrets — set their values in the Render dashboard (sync:false keeps
+      # them out of the repo). GOOGLE_CLIENT_* is your Google OAuth client;
+      # GMAIL_REFRESH_TOKEN is the send-scoped token from setup_gmail.py.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_REFRESH_TOKEN
+        sync: false
+      - key: BRIEFING_TO
+        sync: false
+      # Public.com Trading API — enables the live Portfolio section (optional).
+      - key: PUBLIC_COM_SECRET
+        sync: false
+      - key: PUBLIC_COM_ACCOUNT_ID
+        sync: false
+      # Optional push on success/failure. Add BRIEFING_NOTIFY_URL in the dashboard
+      # (an ntfy.sh topic URL for a phone push, or a Slack/Discord webhook).
+
+# Note: there is intentionally NO second "test" cron. A Render cron always has a
+# schedule and can fire (e.g. on deploy), so it can't serve as a never-auto-run
+# test button. To test on demand, use the GitHub Actions "Run workflow" button
+# (workflow_dispatch) — it runs this same code, sends a real email, and never
+# fires on a schedule. (Or temporarily set BRIEFING_FORCE=1 on this live service.)
