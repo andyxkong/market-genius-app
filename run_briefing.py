@@ -18,31 +18,50 @@ from __future__ import annotations
 
 import os
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 import gmail_client as gc
 import generate_briefing
 
 
+def _eastern_hour(now_utc: "datetime | None" = None) -> int:
+    """Current hour (0-23) in US Eastern time, computed from UTC with the standard
+    US DST rule (EDT from the 2nd Sunday of March to the 1st Sunday of November,
+    else EST). Self-contained — no zoneinfo/tzdata dependency, so it can't fail on
+    a minimal container (which previously made the gate fail 'open' and double-send)."""
+    now = now_utc or datetime.now(timezone.utc)
+    y = now.year
+
+    def nth_sunday(month: int, n: int) -> datetime:
+        first = datetime(y, month, 1)
+        first_sun = 1 + (6 - first.weekday()) % 7          # day-of-month of 1st Sunday
+        return datetime(y, month, first_sun + 7 * (n - 1))
+
+    dst_start = nth_sunday(3, 2).replace(hour=7)           # 2 AM EST -> 07:00 UTC
+    dst_end = nth_sunday(11, 1).replace(hour=6)            # 2 AM EDT -> 06:00 UTC
+    offset = -4 if dst_start <= now.replace(tzinfo=None) < dst_end else -5
+    return (now.hour + offset) % 24
+
+
 def _et_gate_ok() -> bool:
-    """Optional DST-aware hour gate. If BRIEFING_GATE_ET_HOUR is set (e.g. "7"),
-    only proceed when it's that hour in America/New_York — used by the Render cron,
-    which fires at two UTC times (to cover EDT/EST) so exactly one is 7 AM ET.
-    Unset (local / GitHub / manual) means always run. Never blocks on a tz error."""
+    """Gate the scheduled cron to a single ET hour. The cron fires at two UTC times
+    to cover EDT/EST; only the trigger matching BRIEFING_GATE_ET_HOUR sends, the
+    other skips. BRIEFING_FORCE=1 bypasses (manual test). Unset gate (local) = run.
+    Fails SAFE (skips) if the hour can't be determined, to never double-send."""
     if os.environ.get("BRIEFING_FORCE"):
-        return True  # manual test override (set BRIEFING_FORCE=1 to bypass the gate)
+        return True
     target = os.environ.get("BRIEFING_GATE_ET_HOUR")
     if not target:
         return True
     try:
-        from zoneinfo import ZoneInfo
-
-        hour = datetime.now(ZoneInfo("America/New_York")).hour
-    except Exception:
-        return True  # don't let a tz lookup failure suppress the briefing
+        hour = _eastern_hour()
+    except Exception as exc:  # stdlib-only, so near-impossible — but fail safe
+        print(f"gate: could not determine ET hour ({exc}); skipping to avoid a "
+              "duplicate send.", file=sys.stderr)
+        return False
     if hour == int(target):
         return True
-    print(f"ET hour {hour} != gate {target} — skipping this trigger.")
+    print(f"ET hour {hour} != gate {target} — skipping this trigger.", file=sys.stderr)
     return False
 
 

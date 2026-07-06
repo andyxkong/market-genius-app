@@ -15,6 +15,13 @@ same change.** Read this first when resuming work.
 - **One email/day at 7:00 AM ET.** Render cron `market-genius-briefing` fires
   `0 11,12 * * 1-6` UTC (both DST offsets); `run_briefing.py` gates on
   `BRIEFING_GATE_ET_HOUR=7` so only the 7-o'clock-ET trigger sends. _(2026-06-30)_
+- **The 7 AM gate computes Eastern time itself** (`run_briefing._eastern_hour`, a
+  manual US-DST rule) instead of `zoneinfo` — the old version failed *open* (sent)
+  when the container couldn't resolve the timezone, so the 8 AM (12:00 UTC summer)
+  trigger ran and double-sent. Now the gate fails *safe* (skips) if the hour can't
+  be determined, and needs no `tzdata`. Also: if a paid 8 AM run appears, check that
+  `BRIEFING_FORCE` is NOT set and `BRIEFING_GATE_ET_HOUR=7` IS set on the service.
+  _(2026-07-06)_
 - **Manual test on Render** = dashboard → `market-genius-briefing` → Trigger Run,
   after temporarily setting `BRIEFING_FORCE=1` (then remove it). No standalone
   "test" service — a Render cron always has a schedule and fired on every deploy,
